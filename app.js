@@ -116,6 +116,7 @@ async function enterChat() {
   renderChannels();
   await openChannel(cur);
   startLive();
+  renderBell();
 }
 
 function startLive() {
@@ -137,6 +138,7 @@ function startLive() {
       if (list && !list.some((x) => x.id === m.id)) list.push(m);
       if (m.channel === cur) { renderLog(true); markSeen(); }
       else { unread[m.channel] = true; renderChannels(); }
+      if (m.user_id !== me.id) notify(m);
     })
     .on("postgres_changes", { event: "DELETE", schema: "public", table: "messages" }, ({ old }) => {
       for (const ch in msgs) msgs[ch] = msgs[ch].filter((x) => x.id !== old.id);
@@ -377,6 +379,61 @@ function renderTyping() {
   $("typing").textContent = !who.length ? "" : who.length === 1 ? `${who[0]} is typing…` : who.length === 2 ? `${who[0]} and ${who[1]} are typing…` : "Several people are typing…";
 }
 setInterval(renderTyping, 1000);
+
+/* ---------- notifications ---------- */
+const canNotify = "Notification" in window;
+let notifOn = load("sv-notify", null); // null = not asked yet
+let missed = 0;
+const BASE_TITLE = document.title;
+function renderBell() {
+  const b = $("bell"), perm = canNotify ? Notification.permission : "denied";
+  const on = notifOn !== false && perm === "granted";
+  b.dataset.state = on ? "on" : "off";
+  b.title = on ? "Notifications on (click to turn off)" : perm === "denied" ? "Notifications are blocked in your browser settings" : "Turn on notifications";
+  $("notice").hidden = !(canNotify && perm === "default" && notifOn === null);
+}
+async function enableNotify() {
+  if (!canNotify) return ($("status").textContent = "This browser doesn't support notifications. On iPhone, add the chat to your Home Screen first.");
+  let perm = Notification.permission;
+  if (perm === "default") perm = await Notification.requestPermission();
+  notifOn = perm === "granted"; save("sv-notify", notifOn);
+  if (perm === "denied") $("status").textContent = "Notifications are blocked. Allow them for this site in your browser settings.";
+  renderBell();
+}
+$("bell").addEventListener("click", () => {
+  if (canNotify && Notification.permission === "granted" && notifOn !== false) { notifOn = false; save("sv-notify", false); renderBell(); }
+  else enableNotify();
+});
+$("notice-on").addEventListener("click", enableNotify);
+$("notice-no").addEventListener("click", () => { notifOn = false; save("sv-notify", false); renderBell(); });
+
+let audioCtx = null;
+function ping() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = audioCtx.currentTime;
+    o.type = "sine"; o.frequency.setValueAtTime(880, t); o.frequency.exponentialRampToValueAtTime(660, t + 0.18);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + 0.32);
+  } catch {}
+}
+function notify(m) {
+  const away = document.hidden || !document.hasFocus();
+  if (!away && m.channel === cur) return;
+  if (away) { missed++; document.title = `(${missed}) ${BASE_TITLE}`; }
+  if (notifOn === false) return;
+  ping();
+  if (!away || !canNotify || Notification.permission !== "granted") return;
+  const files = Array.isArray(m.attachments) ? m.attachments : [];
+  const text = m.body ? m.body.slice(0, 140) : files.some((f) => /^image\//.test(f.type || "")) ? "Sent an image" : files.length ? "Sent a file" : "New message";
+  try {
+    const n = new Notification(`${names[m.user_id] || "Someone"} in #${m.channel}`, { body: text, icon: "favicon.png", tag: "sv-" + m.channel, renotify: true });
+    n.onclick = () => { window.focus(); if (m.channel !== cur) openChannel(m.channel); n.close(); };
+  } catch {}
+}
+function clearMissed() { if (!document.hidden && document.hasFocus()) { missed = 0; document.title = BASE_TITLE; } }
+document.addEventListener("visibilitychange", clearMissed);
+window.addEventListener("focus", clearMissed);
 
 /* ---------- emoji picker ---------- */
 let picker = null;

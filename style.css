@@ -62,7 +62,7 @@ nav h2{margin:0 0 6px;padding:0 10px;font-size:11px;font-weight:600;color:var(--
 .me .who{flex:1;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* Room */
-.room{position:relative;display:grid;grid-template-rows:auto 1fr auto auto auto;min-height:0;height:100%}
+.room{position:relative;display:grid;grid-template-rows:auto 1fr auto auto auto auto;min-height:0;height:100%}
 .rh{display:flex;align-items:baseline;gap:12px;padding:16px 24px;border-bottom:1px solid var(--line)}
 .rh h2{margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em}
 .rh p{margin:0;color:var(--mut);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -123,6 +123,16 @@ nav h2{margin:0 0 6px;padding:0 10px;font-size:11px;font-weight:600;color:var(--
 .viewer{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgb(0 0 0/.85);cursor:zoom-out;padding:24px}
 .viewer img{max-width:100%;max-height:100%;border-radius:8px}
 
+.bell{width:32px;height:32px;flex:none;display:grid;place-items:center;border:0;border-radius:8px;background:none;color:var(--mut);cursor:pointer}
+.bell:hover{background:var(--hover);color:var(--ink)}
+.bell svg{width:18px;height:18px}
+.bell .slash{display:none}
+.bell[data-state=off] .slash{display:inline}
+.bell[data-state=on]{color:var(--ink)}
+.notice{display:flex;align-items:center;gap:10px;margin:0 24px 8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);font-size:13px}
+.notice span{flex:1}
+.notice .btn{min-height:32px;padding:0 12px;font-size:13px;border-radius:8px}
+
 /* Phones */
 @media(max-width:700px){
   .main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
@@ -143,4 +153,5 @@ nav h2{margin:0 0 6px;padding:0 10px;font-size:11px;font-weight:600;color:var(--
   .pending{margin:0 12px 8px}
   .typing{padding:0 16px 2px}
   .emoji-pop{right:12px}
+  .notice{margin:0 12px 8px}
 }

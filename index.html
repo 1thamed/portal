@@ -50,12 +50,14 @@
         <div class="me">
           <span class="av" id="me-av" aria-hidden="true"></span>
           <span class="who" id="who"></span>
+          <button class="bell" id="bell" type="button" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15Z M10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><path class="slash" d="M4 4l16 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
           <button class="link" id="signout" type="button">Sign out</button>
         </div>
       </nav>
       <section class="room">
         <div class="rh"><h2 id="title"># general</h2><p id="desc"></p></div>
         <div class="log" id="log" aria-live="polite"></div>
+        <div class="notice" id="notice" hidden><span>Get notified when someone messages the team.</span><button class="btn" type="button" id="notice-on">Turn on</button><button class="link" type="button" id="notice-no">Not now</button></div>
         <div class="typing" id="typing" aria-live="polite"></div>
         <div class="status" id="status" role="status"></div>
         <div class="composer-wrap">
