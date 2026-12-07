@@ -109,19 +109,23 @@ async function handleAuth(event, session) {
 /* ---------- chat ---------- */
 async function enterChat() {
   show("app");
-  const { data: profs } = await sb.from("profiles").select("id, display_name");
-  for (const p of profs || []) names[p.id] = p.display_name;
+  await loadMembers();
   $("who").textContent = names[me.id] || me.email;
   avatar(me.id, names[me.id] || me.email, $("me-av"));
   renderChannels();
   await openChannel(cur);
   startLive();
   renderBell();
+  heartbeat();
 }
 
 function startLive() {
   stopLive();
-  live = sb.channel("messages-live", { config: { broadcast: { self: false } } })
+  live = sb.channel("messages-live", { config: { broadcast: { self: false }, presence: { key: me.id } } })
+    .on("presence", { event: "sync" }, () => {
+      online = new Set(Object.keys(live.presenceState()));
+      renderMembers();
+    })
     .on("broadcast", { event: "typing" }, ({ payload }) => {
       if (!payload || payload.uid === me.id) return;
       if (payload.stop) delete typers[payload.uid];
@@ -131,7 +135,7 @@ function startLive() {
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, async ({ new: m }) => {
       if (!names[m.user_id]) {
         const { data } = await sb.from("profiles").select("id, display_name").eq("id", m.user_id).maybeSingle();
-        if (data) names[data.id] = data.display_name;
+        if (data) { names[data.id] = data.display_name; loadMembers(); }
       }
       const list = msgs[m.channel];
       if (typers[m.user_id]) { delete typers[m.user_id]; renderTyping(); }
@@ -145,6 +149,7 @@ function startLive() {
       renderLog();
     })
     .subscribe((s) => {
+      if (s === "SUBSCRIBED") live.track({ at: Date.now() });
       $("status").textContent = s === "CHANNEL_ERROR" || s === "TIMED_OUT" ? "Live updates paused. Reload the page if new messages don't appear." : "";
     });
 }
@@ -379,6 +384,49 @@ function renderTyping() {
   $("typing").textContent = !who.length ? "" : who.length === 1 ? `${who[0]} is typing…` : who.length === 2 ? `${who[0]} and ${who[1]} are typing…` : "Several people are typing…";
 }
 setInterval(renderTyping, 1000);
+
+/* ---------- members and activity ---------- */
+let members = [];          // [{ id, display_name, last_seen }]
+let online = new Set();    // user ids with the chat open right now
+async function loadMembers() {
+  const { data } = await sb.from("profiles").select("id, display_name, last_seen").order("display_name");
+  members = data || [];
+  for (const p of members) names[p.id] = p.display_name;
+  renderMembers();
+}
+function ago(t) {
+  if (!t) return "Not active yet";
+  const s = (Date.now() - new Date(t)) / 1000;
+  if (s < 120) return "Active just now";
+  if (s < 3600) return `Active ${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `Active ${Math.floor(s / 3600)}h ago`;
+  if (s < 7 * 86400) return `Active ${Math.floor(s / 86400)}d ago`;
+  return "Active " + new Date(t).toLocaleDateString([], { day: "numeric", month: "short" });
+}
+function renderMembers() {
+  const box = $("members"); if (!box) return;
+  const list = [...members].sort((a, b) => (online.has(b.id) - online.has(a.id)) || new Date(b.last_seen || 0) - new Date(a.last_seen || 0));
+  $("mem-count").textContent = `${online.size || (me ? 1 : 0)} online · ${members.length}`;
+  box.innerHTML = "";
+  for (const p of list) {
+    const on = online.has(p.id) || p.id === me.id;
+    const row = document.createElement("div"); row.className = "mem" + (on ? " on" : "");
+    const av = avatar(p.id, p.display_name, document.createElement("span")); av.classList.add("sm");
+    const dot = document.createElement("span"); dot.className = "pres"; av.append(dot);
+    const t = document.createElement("div"); t.className = "mem-t";
+    const n = document.createElement("div"); n.className = "mem-n"; n.textContent = p.display_name + (p.id === me.id ? " (you)" : "");
+    const st = document.createElement("div"); st.className = "mem-s"; st.textContent = on ? "Online" : ago(p.last_seen);
+    t.append(n, st); row.append(av, t); row.title = `${p.display_name}: ${st.textContent}`;
+    box.append(row);
+  }
+}
+async function heartbeat() {
+  if (!me || document.hidden) return;
+  await sb.from("profiles").update({ last_seen: new Date().toISOString() }).eq("id", me.id);
+}
+setInterval(heartbeat, 120000);
+setInterval(() => { if (me && !document.hidden) loadMembers(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && me) { heartbeat(); loadMembers(); } });
 
 /* ---------- notifications ---------- */
 const canNotify = "Notification" in window;
