@@ -62,7 +62,7 @@ nav h2{margin:0 0 6px;padding:0 10px;font-size:11px;font-weight:600;color:var(--
 .me .who{flex:1;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* Room */
-.room{display:grid;grid-template-rows:auto 1fr auto auto;min-height:0;height:100%}
+.room{position:relative;display:grid;grid-template-rows:auto 1fr auto auto auto;min-height:0;height:100%}
 .rh{display:flex;align-items:baseline;gap:12px;padding:16px 24px;border-bottom:1px solid var(--line)}
 .rh h2{margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em}
 .rh p{margin:0;color:var(--mut);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -79,7 +79,7 @@ nav h2{margin:0 0 6px;padding:0 10px;font-size:11px;font-weight:600;color:var(--
 .tx{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
 .m.cont{padding-top:1px;padding-bottom:1px}
 .m.cont .av,.m.cont .meta{display:none}
-.m.cont .tx{grid-column:2}
+.m.cont .tx,.m.cont .tx-wrap{grid-column:2}
 .m.cont .ctime{position:absolute;left:24px;top:3px;width:36px;text-align:center;font-size:11px;color:var(--mut);opacity:0}
 .m.cont:hover .ctime{opacity:1}
 .del{position:absolute;right:18px;top:4px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--mut);font-size:12px;padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .12s}
@@ -96,6 +96,32 @@ nav h2{margin:0 0 6px;padding:0 10px;font-size:11px;font-weight:600;color:var(--
 .send{width:36px;height:36px;flex:none;display:grid;place-items:center;border:0;border-radius:9px;background:var(--ink);color:var(--bg);cursor:pointer}
 .send svg{width:17px;height:17px;fill:currentColor}
 .send:disabled{opacity:.25;cursor:default}
+
+/* Typing, tools, attachments */
+.typing{min-height:20px;padding:0 24px 2px;font-size:12px;color:var(--mut);font-style:italic}
+.composer-wrap{position:relative}
+.tool{width:36px;height:36px;flex:none;display:grid;place-items:center;border:0;border-radius:9px;background:none;color:var(--mut);cursor:pointer}
+.tool:hover,.tool[aria-expanded=true]{background:var(--hover);color:var(--ink)}
+.tool svg{width:20px;height:20px}
+.composer{padding-left:6px}
+.pending{display:flex;flex-wrap:wrap;gap:8px;margin:0 24px 8px}
+.chip{display:flex;align-items:center;gap:8px;max-width:260px;padding:6px 6px 6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--field);font-size:13px}
+.chip img{width:36px;height:36px;object-fit:cover;border-radius:6px;flex:none}
+.chip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip button{border:0;background:none;color:var(--mut);cursor:pointer;font-size:16px;line-height:1;padding:4px 6px;border-radius:6px}
+.chip button:hover{background:var(--hover);color:var(--ink)}
+.emoji-pop{position:absolute;right:24px;bottom:calc(100% + 6px);z-index:5;border-radius:12px;overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--line)}
+.emoji-pop emoji-picker{--border-size:0;--outline-color:var(--ink);height:360px;width:min(352px,calc(100vw - 32px))}
+.att{margin-top:6px}
+.att img{display:block;max-width:min(360px,100%);max-height:320px;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;background:var(--hover)}
+.att .file{display:inline-flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:var(--ink);text-decoration:none;max-width:100%}
+.att .file:hover{border-color:var(--ink)}
+.att .file svg{width:22px;height:22px;flex:none}
+.att .file .nm{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att .file .sz{font-size:12px;color:var(--mut);white-space:nowrap}
+.drop{position:absolute;inset:8px;z-index:6;display:grid;place-items:center;border:2px dashed var(--ink);border-radius:14px;background:color-mix(in srgb,var(--bg) 88%,transparent);font-weight:700;pointer-events:none}
+.viewer{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgb(0 0 0/.85);cursor:zoom-out;padding:24px}
+.viewer img{max-width:100%;max-height:100%;border-radius:8px}
 
 /* Phones */
 @media(max-width:700px){
@@ -114,4 +140,7 @@ nav h2{margin:0 0 6px;padding:0 10px;font-size:11px;font-weight:600;color:var(--
   .del{right:12px}
   .m:focus-within .del,.m:active .del{opacity:1}
   .composer{margin:0 12px 12px}
+  .pending{margin:0 12px 8px}
+  .typing{padding:0 16px 2px}
+  .emoji-pop{right:12px}
 }

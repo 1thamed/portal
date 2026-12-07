@@ -7,6 +7,8 @@ const CHANNELS = [
   { id: "admin", desc: "Paperwork, agreements, funding and scheduling." },
 ];
 const PAGE = 300; // messages loaded per channel
+const MAX_FILE = 25 * 1024 * 1024; // 25 MB per file
+const BUCKET = "attachments";
 
 const $ = (id) => document.getElementById(id);
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -118,13 +120,20 @@ async function enterChat() {
 
 function startLive() {
   stopLive();
-  live = sb.channel("messages-live")
+  live = sb.channel("messages-live", { config: { broadcast: { self: false } } })
+    .on("broadcast", { event: "typing" }, ({ payload }) => {
+      if (!payload || payload.uid === me.id) return;
+      if (payload.stop) delete typers[payload.uid];
+      else typers[payload.uid] = { ch: payload.ch, until: Date.now() + 4000 };
+      renderTyping();
+    })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, async ({ new: m }) => {
       if (!names[m.user_id]) {
         const { data } = await sb.from("profiles").select("id, display_name").eq("id", m.user_id).maybeSingle();
         if (data) names[data.id] = data.display_name;
       }
       const list = msgs[m.channel];
+      if (typers[m.user_id]) { delete typers[m.user_id]; renderTyping(); }
       if (list && !list.some((x) => x.id === m.id)) list.push(m);
       if (m.channel === cur) { renderLog(true); markSeen(); }
       else { unread[m.channel] = true; renderChannels(); }
@@ -162,10 +171,10 @@ async function openChannel(id) {
   $("title").textContent = "# " + c.id; $("desc").textContent = c.desc;
   $("box").placeholder = "Message #" + c.id;
   renderChannels();
-  $("box").value = load("sv-draft-" + id, ""); fit(); $("send").disabled = !$("box").value.trim();
+  $("box").value = load("sv-draft-" + id, ""); fit(); updateSend(); renderTyping();
   if (!msgs[id]) {
     $("log").innerHTML = '<p class="empty">Loading messages…</p>';
-    const { data, error } = await sb.from("messages").select("id, channel, user_id, body, created_at")
+    const { data, error } = await sb.from("messages").select("id, channel, user_id, body, attachments, created_at")
       .eq("channel", id).order("created_at", { ascending: false }).limit(PAGE);
     if (error) { $("log").innerHTML = ""; $("status").textContent = "Couldn't load messages: " + error.message; return; }
     msgs[id] = (data || []).reverse();
@@ -218,10 +227,10 @@ function renderLog(stick = false) {
       const t = document.createElement("time"); t.textContent = fmtT(m.created_at); t.dateTime = m.created_at;
       meta.append(by, t);
       const wrap = document.createElement("div"); wrap.append(meta);
-      const tx = document.createElement("div"); tx.className = "tx"; tx.textContent = m.body; wrap.append(tx);
+      content(m, wrap);
       row.append(wrap);
     }
-    if (cont) { const tx = document.createElement("div"); tx.className = "tx"; tx.textContent = m.body; row.append(tx); }
+    if (cont) { const wrap = document.createElement("div"); wrap.className = "tx-wrap"; content(m, wrap); row.append(wrap); }
     if (m.user_id === me.id) {
       const x = document.createElement("button"); x.type = "button"; x.className = "del"; x.textContent = "Delete";
       x.addEventListener("click", () => del(m, x)); row.append(x);
@@ -239,27 +248,177 @@ async function del(m, btn) {
   }
   const { error } = await sb.from("messages").delete().eq("id", m.id);
   if (error) return ($("status").textContent = "Couldn't delete: " + error.message);
+  const paths = (Array.isArray(m.attachments) ? m.attachments : []).map((f) => f.path);
+  if (paths.length) sb.storage.from(BUCKET).remove(paths);
   msgs[cur] = msgs[cur].filter((x) => x.id !== m.id); renderLog();
 }
+
+/* ---------- message content ---------- */
+function content(m, wrap) {
+  if (m.body) { const tx = document.createElement("div"); tx.className = "tx"; tx.textContent = m.body; wrap.append(tx); }
+  for (const f of Array.isArray(m.attachments) ? m.attachments : []) {
+    const box = document.createElement("div"); box.className = "att";
+    if (/^image\//.test(f.type || "")) {
+      const img = document.createElement("img"); img.alt = f.name || "Image"; img.loading = "lazy";
+      if (f.w && f.h) { img.width = f.w; img.height = f.h; img.style.aspectRatio = f.w + "/" + f.h; img.style.height = "auto"; }
+      signed(f.path).then((u) => { if (u) img.src = u; });
+      img.addEventListener("click", () => signed(f.path).then((u) => u && view(u, f.name)));
+      box.append(img);
+    } else {
+      const a = document.createElement("a"); a.className = "file"; a.target = "_blank"; a.rel = "noopener";
+      a.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+      const t = document.createElement("span"); t.style.minWidth = "0";
+      const nm = document.createElement("div"); nm.className = "nm"; nm.textContent = f.name || "File";
+      const sz = document.createElement("div"); sz.className = "sz"; sz.textContent = size(f.size);
+      t.append(nm, sz); a.append(t);
+      signed(f.path, f.name).then((u) => { if (u) a.href = u; });
+      box.append(a);
+    }
+    wrap.append(box);
+  }
+}
+const urls = {};
+async function signed(path, download) {
+  const key = path + (download ? "|d" : "");
+  const c = urls[key]; if (c && c.exp > Date.now()) return c.url;
+  const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(path, 3600, download ? { download } : undefined);
+  if (error) return null;
+  urls[key] = { url: data.signedUrl, exp: Date.now() + 50 * 60e3 };
+  return data.signedUrl;
+}
+function size(n) { if (!n) return ""; const u = ["B", "KB", "MB", "GB"]; let i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + " " + u[i]; }
+function view(url, name) {
+  const v = document.createElement("div"); v.className = "viewer"; v.tabIndex = -1;
+  const img = document.createElement("img"); img.src = url; img.alt = name || "Image"; v.append(img);
+  const close = () => { v.remove(); document.removeEventListener("keydown", esc); };
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  v.addEventListener("click", close); document.addEventListener("keydown", esc);
+  document.body.append(v); v.focus();
+}
+
+/* ---------- attachments waiting to send ---------- */
+let pending = [];
+function addFiles(list) {
+  for (const f of list) {
+    if (f.size > MAX_FILE) { $("status").textContent = `${f.name} is too big (25 MB max per file).`; continue; }
+    const p = { file: f, id: Math.random().toString(36).slice(2) };
+    if (f.type.startsWith("image/")) p.preview = URL.createObjectURL(f);
+    pending.push(p);
+  }
+  renderPending(); updateSend(); $("box").focus();
+}
+function renderPending() {
+  const el = $("pending"); el.innerHTML = ""; el.hidden = !pending.length;
+  for (const p of pending) {
+    const c = document.createElement("div"); c.className = "chip";
+    if (p.preview) { const i = document.createElement("img"); i.src = p.preview; i.alt = ""; c.append(i); }
+    const n = document.createElement("span"); n.className = "nm"; n.textContent = p.file.name; c.append(n);
+    const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Remove " + p.file.name);
+    x.addEventListener("click", () => { if (p.preview) URL.revokeObjectURL(p.preview); pending = pending.filter((q) => q !== p); renderPending(); updateSend(); });
+    c.append(x); el.append(c);
+  }
+}
+function dims(file) {
+  return new Promise((res) => {
+    if (!file.type.startsWith("image/")) return res(null);
+    const i = new Image(); const u = URL.createObjectURL(file);
+    i.onload = () => { res({ w: i.naturalWidth, h: i.naturalHeight }); URL.revokeObjectURL(u); };
+    i.onerror = () => { res(null); URL.revokeObjectURL(u); };
+    i.src = u;
+  });
+}
+function updateSend() { $("send").disabled = sending || (!$("box").value.trim() && !pending.length); }
 
 let sending = false;
 async function post() {
   const box = $("box"), body = box.value.trim();
-  if (!body || sending) return;
-  if (body.length > 4000) return ($("status").textContent = "That message is too long (4,000 characters max).");
-  sending = true; $("send").disabled = true; $("status").textContent = "";
-  const { data, error } = await sb.from("messages").insert({ channel: cur, body }).select().single();
-  sending = false;
-  if (error) { $("status").textContent = "Message not sent: " + error.message; $("send").disabled = false; return; }
-  box.value = ""; fit(); try { localStorage.removeItem("sv-draft-" + cur); } catch {}
-  const list = msgs[cur]; if (list && !list.some((x) => x.id === data.id)) list.push(data);
-  renderLog(true); markSeen();
+  if ((!body && !pending.length) || sending) return;
+  sending = true; updateSend(); $("status").textContent = "";
+  const files = pending.slice(), attachments = [];
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i].file;
+      $("status").textContent = files.length > 1 ? `Uploading ${i + 1} of ${files.length}…` : "Uploading…";
+      const safe = f.name.replace(/[^\w.\-]+/g, "_").slice(-80) || "file";
+      const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safe}`;
+      const { error } = await sb.storage.from(BUCKET).upload(path, f, { contentType: f.type || "application/octet-stream" });
+      if (error) throw new Error(`Couldn't upload ${f.name}: ${error.message}`);
+      const d = await dims(f);
+      attachments.push({ path, name: f.name, type: f.type || "", size: f.size, ...(d || {}) });
+    }
+    const row = { channel: cur, body };
+    if (attachments.length) row.attachments = attachments;
+    const { data, error } = await sb.from("messages").insert(row).select().single();
+    if (error) throw new Error("Message not sent: " + error.message);
+    box.value = ""; fit(); try { localStorage.removeItem("sv-draft-" + cur); } catch {}
+    for (const p of files) if (p.preview) URL.revokeObjectURL(p.preview);
+    pending = []; renderPending();
+    const list = msgs[cur]; if (list && !list.some((x) => x.id === data.id)) list.push(data);
+    $("status").textContent = "";
+    typingStop(); renderLog(true); markSeen();
+  } catch (e) {
+    $("status").textContent = e.message;
+  }
+  sending = false; updateSend();
 }
+
+/* ---------- typing indicator ---------- */
+const typers = {};
+let lastTyping = 0;
+function typingPing() {
+  if (!live || Date.now() - lastTyping < 2000) return;
+  lastTyping = Date.now();
+  live.send({ type: "broadcast", event: "typing", payload: { uid: me.id, ch: cur } });
+}
+function typingStop() { if (live && lastTyping) live.send({ type: "broadcast", event: "typing", payload: { uid: me.id, stop: true } }); lastTyping = 0; }
+function renderTyping() {
+  const now = Date.now();
+  const who = Object.entries(typers).filter(([, t]) => t.ch === cur && t.until > now).map(([u]) => names[u] || "Someone");
+  $("typing").textContent = !who.length ? "" : who.length === 1 ? `${who[0]} is typing…` : who.length === 2 ? `${who[0]} and ${who[1]} are typing…` : "Several people are typing…";
+}
+setInterval(renderTyping, 1000);
+
+/* ---------- emoji picker ---------- */
+let picker = null;
+async function toggleEmoji() {
+  const pop = $("emoji-pop"), btn = $("emoji");
+  if (!pop.hidden) { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); return; }
+  if (!picker) {
+    try { await import("https://cdn.jsdelivr.net/npm/emoji-picker-element@1.30.0/index.js"); } catch { $("status").textContent = "Couldn't load emojis. Check your connection."; return; }
+    picker = document.createElement("emoji-picker");
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches; picker.classList.add(dark ? "dark" : "light");
+    picker.addEventListener("emoji-click", (e) => insertText(e.detail.unicode));
+    pop.append(picker);
+  }
+  pop.hidden = false; btn.setAttribute("aria-expanded", "true");
+}
+function insertText(t) {
+  const b = $("box"); const s0 = b.selectionStart ?? b.value.length, s1 = b.selectionEnd ?? b.value.length;
+  b.value = b.value.slice(0, s0) + t + b.value.slice(s1);
+  b.selectionStart = b.selectionEnd = s0 + t.length;
+  b.focus(); fit(); updateSend(); save("sv-draft-" + cur, b.value);
+}
+document.addEventListener("click", (e) => {
+  const pop = $("emoji-pop");
+  if (!pop.hidden && !pop.contains(e.target) && !$("emoji").contains(e.target)) { pop.hidden = true; $("emoji").setAttribute("aria-expanded", "false"); }
+});
+
 function fit() { const b = $("box"); b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 180) + "px"; }
 
 $("form").addEventListener("submit", (e) => { e.preventDefault(); post(); });
 $("box").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } });
-$("box").addEventListener("input", () => { fit(); $("send").disabled = !$("box").value.trim(); save("sv-draft-" + cur, $("box").value); });
+$("box").addEventListener("input", () => { fit(); updateSend(); save("sv-draft-" + cur, $("box").value); if ($("box").value.trim()) typingPing(); else typingStop(); });
+$("box").addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+$("attach").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+$("emoji").addEventListener("click", toggleEmoji);
+{
+  const room = document.querySelector(".room"); let depth = 0;
+  room.addEventListener("dragenter", (e) => { if ([...e.dataTransfer.types].includes("Files")) { depth++; $("drop").hidden = false; } });
+  room.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; $("drop").hidden = true; } });
+  room.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+  room.addEventListener("drop", (e) => { e.preventDefault(); depth = 0; $("drop").hidden = true; addFiles([...e.dataTransfer.files]); });
+}
 
 if (SUPABASE_URL.includes("YOUR-PROJECT-ID")) {
   authForm("signin-form", "Setup needed: add your Supabase URL and key to config.js (see README).");

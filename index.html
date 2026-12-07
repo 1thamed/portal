@@ -56,12 +56,21 @@
       <section class="room">
         <div class="rh"><h2 id="title"># general</h2><p id="desc"></p></div>
         <div class="log" id="log" aria-live="polite"></div>
+        <div class="typing" id="typing" aria-live="polite"></div>
         <div class="status" id="status" role="status"></div>
-        <form id="form" class="composer">
-          <label for="box" class="sr">Message</label>
-          <textarea id="box" rows="1" placeholder="Message #general"></textarea>
-          <button class="send" id="send" disabled aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-4 16-4-7-8-1Z"/></svg></button>
-        </form>
+        <div class="composer-wrap">
+          <div class="pending" id="pending" hidden></div>
+          <div class="emoji-pop" id="emoji-pop" hidden></div>
+          <form id="form" class="composer">
+            <button class="tool" type="button" id="attach" aria-label="Add image or file" title="Add image or file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 6.5 8.4 14.6a2 2 0 0 0 2.8 2.8l8.5-8.5a4 4 0 0 0-5.7-5.7l-8.6 8.6a6 6 0 0 0 8.5 8.5l7.4-7.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <input type="file" id="file" multiple hidden>
+            <label for="box" class="sr">Message</label>
+            <textarea id="box" rows="1" placeholder="Message #general"></textarea>
+            <button class="tool" type="button" id="emoji" aria-label="Add emoji" title="Add emoji"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="15" cy="10" r="1.2" fill="currentColor"/></svg></button>
+            <button class="send" id="send" disabled aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-4 16-4-7-8-1Z"/></svg></button>
+          </form>
+        </div>
+        <div class="drop" id="drop" hidden><span>Drop files to share</span></div>
       </section>
     </div>
   </div>
