@@ -172,6 +172,7 @@ function renderChannels() {
 }
 
 async function openChannel(id) {
+  if (cur !== id) clearReply();
   cur = id; unread[id] = false;
   history.replaceState(null, "", location.pathname + "#" + id);
   const c = CHANNELS.find((x) => x.id === id);
@@ -181,7 +182,7 @@ async function openChannel(id) {
   $("box").value = load("sv-draft-" + id, ""); fit(); updateSend(); renderTyping();
   if (!msgs[id]) {
     $("log").innerHTML = '<p class="empty">Loading messages…</p>';
-    const { data, error } = await sb.from("messages").select("id, channel, user_id, body, attachments, created_at")
+    const { data, error } = await sb.from("messages").select("id, channel, user_id, body, attachments, reply_to, created_at")
       .eq("channel", id).order("created_at", { ascending: false }).limit(PAGE);
     if (error) { $("log").innerHTML = ""; $("status").textContent = "Couldn't load messages: " + error.message; return; }
     msgs[id] = (data || []).reverse();
@@ -222,7 +223,7 @@ function renderLog(stick = false) {
   for (const m of list) {
     const day = fmtD(m.created_at);
     if (day !== lastDay) { const d = document.createElement("div"); d.className = "day"; d.textContent = day; log.append(d); lastDay = day; prev = null; }
-    const row = document.createElement("div"); row.className = "m";
+    const row = document.createElement("div"); row.className = "m"; row.id = "m-" + m.id;
     const cont = prev && prev.user_id === m.user_id && new Date(m.created_at) - new Date(prev.created_at) < 5 * 60e3;
     if (cont) {
       row.classList.add("cont");
@@ -238,10 +239,14 @@ function renderLog(stick = false) {
       row.append(wrap);
     }
     if (cont) { const wrap = document.createElement("div"); wrap.className = "tx-wrap"; content(m, wrap); row.append(wrap); }
+    const acts = document.createElement("div"); acts.className = "acts";
+    const r = document.createElement("button"); r.type = "button"; r.className = "act"; r.textContent = "Reply";
+    r.addEventListener("click", () => startReply(m)); acts.append(r);
     if (m.user_id === me.id) {
-      const x = document.createElement("button"); x.type = "button"; x.className = "del"; x.textContent = "Delete";
-      x.addEventListener("click", () => del(m, x)); row.append(x);
+      const x = document.createElement("button"); x.type = "button"; x.className = "act del"; x.textContent = "Delete";
+      x.addEventListener("click", () => del(m, x)); acts.append(x);
     }
+    row.append(acts);
     log.append(row); prev = m;
   }
   if (stick || atBottom) log.scrollTop = log.scrollHeight;
@@ -262,6 +267,13 @@ async function del(m, btn) {
 
 /* ---------- message content ---------- */
 function content(m, wrap) {
+  if (m.reply_to) {
+    const orig = (msgs[m.channel] || []).find((x) => x.id === m.reply_to);
+    const q = document.createElement("button"); q.type = "button"; q.className = "quote";
+    const qn = document.createElement("span"); qn.className = "qn"; qn.textContent = orig ? nameOf(orig.user_id) : "Earlier message";
+    const qt = document.createElement("span"); qt.className = "qt"; qt.textContent = orig ? snippet(orig) : "Original message isn't loaded";
+    q.append(qn, qt); q.addEventListener("click", () => jumpTo(m.reply_to)); wrap.append(q);
+  }
   if (m.body) { const tx = document.createElement("div"); tx.className = "tx"; tx.textContent = m.body; wrap.append(tx); }
   for (const f of Array.isArray(m.attachments) ? m.attachments : []) {
     const box = document.createElement("div"); box.className = "att";
@@ -354,6 +366,7 @@ async function post() {
       attachments.push({ path, name: f.name, type: f.type || "", size: f.size, ...(d || {}) });
     }
     const row = { channel: cur, body };
+    if (replyTo) row.reply_to = replyTo.id;
     if (attachments.length) row.attachments = attachments;
     const { data, error } = await sb.from("messages").insert(row).select().single();
     if (error) throw new Error("Message not sent: " + error.message);
@@ -362,7 +375,7 @@ async function post() {
     pending = []; renderPending();
     const list = msgs[cur]; if (list && !list.some((x) => x.id === data.id)) list.push(data);
     $("status").textContent = "";
-    typingStop(); renderLog(true); markSeen();
+    clearReply(); typingStop(); renderLog(true); markSeen();
   } catch (e) {
     $("status").textContent = e.message;
   }
@@ -384,6 +397,29 @@ function renderTyping() {
   $("typing").textContent = !who.length ? "" : who.length === 1 ? `${who[0]} is typing…` : who.length === 2 ? `${who[0]} and ${who[1]} are typing…` : "Several people are typing…";
 }
 setInterval(renderTyping, 1000);
+
+/* ---------- replies ---------- */
+let replyTo = null;
+function snippet(m) {
+  const files = Array.isArray(m.attachments) ? m.attachments : [];
+  const t = (m.body || "").replace(/\s+/g, " ").trim();
+  if (t) return t.length > 120 ? t.slice(0, 120) + "…" : t;
+  return files.some((f) => /^image\//.test(f.type || "")) ? "Image" : files.length ? "File" : "Message";
+}
+function startReply(m) {
+  replyTo = m;
+  $("replying-n").textContent = "Replying to " + nameOf(m.user_id);
+  $("replying-t").textContent = snippet(m);
+  $("replying").hidden = false;
+  $("box").focus();
+}
+function clearReply() { replyTo = null; $("replying").hidden = true; }
+function jumpTo(id) {
+  const el = document.getElementById("m-" + id);
+  if (!el) { $("status").textContent = "That message is too old to show here."; setTimeout(() => ($("status").textContent = ""), 3000); return; }
+  el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+}
 
 /* ---------- members and activity ---------- */
 let members = [];          // [{ id, display_name, last_seen }]
@@ -511,7 +547,11 @@ document.addEventListener("click", (e) => {
 function fit() { const b = $("box"); b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 180) + "px"; }
 
 $("form").addEventListener("submit", (e) => { e.preventDefault(); post(); });
-$("box").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } });
+$("box").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); }
+  else if (e.key === "Escape" && replyTo) { e.preventDefault(); clearReply(); }
+});
+$("replying-x").addEventListener("click", () => { clearReply(); $("box").focus(); });
 $("box").addEventListener("input", () => { fit(); updateSend(); save("sv-draft-" + cur, $("box").value); if ($("box").value.trim()) typingPing(); else typingStop(); });
 $("box").addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
 $("attach").addEventListener("click", () => $("file").click());

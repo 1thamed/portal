@@ -80,11 +80,24 @@ nav h2{margin:0 0 6px;padding:0 10px;font-size:11px;font-weight:600;color:var(--
 .m.cont{padding-top:1px;padding-bottom:1px}
 .m.cont .av,.m.cont .meta{display:none}
 .m.cont .tx,.m.cont .tx-wrap{grid-column:2}
-.m.cont .ctime{position:absolute;left:24px;top:3px;width:36px;text-align:center;font-size:11px;color:var(--mut);opacity:0}
+.m.cont .ctime{position:absolute;left:16px;top:4px;width:52px;text-align:center;font-size:10px;white-space:nowrap;color:var(--mut);opacity:0}
 .m.cont:hover .ctime{opacity:1}
-.del{position:absolute;right:18px;top:4px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--mut);font-size:12px;padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .12s}
-.m:hover .del,.del:focus-visible{opacity:1}
-.del:hover{color:var(--ink)}
+.acts{position:absolute;right:18px;top:4px;display:flex;gap:4px;opacity:0;transition:opacity .12s}
+.m:hover .acts,.acts:focus-within{opacity:1}
+.act{border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--mut);font-size:12px;padding:3px 9px;cursor:pointer}
+.act:hover{color:var(--ink)}
+.quote{display:flex;flex-direction:column;align-items:flex-start;gap:1px;max-width:min(520px,100%);margin:3px 0 4px;padding:4px 10px;border:0;border-left:3px solid var(--line);border-radius:0 8px 8px 0;background:var(--hover);text-align:left;cursor:pointer;color:var(--mut);font-size:13px}
+.quote:hover{border-left-color:var(--ink)}
+.quote .qn{font-weight:700;color:var(--ink);font-size:12px}
+.quote .qt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.replying{display:flex;align-items:center;gap:10px;margin:0 24px 8px;padding:8px 8px 8px 12px;border-left:3px solid var(--ink);border-radius:0 10px 10px 0;background:var(--hover);font-size:13px}
+.rp-t{flex:1;display:flex;flex-direction:column;min-width:0}
+.rp-n{font-weight:700}
+.rp-q{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.replying button{border:0;background:none;color:var(--mut);font-size:18px;line-height:1;padding:4px 8px;border-radius:6px;cursor:pointer}
+.replying button:hover{background:var(--bg);color:var(--ink)}
+@keyframes flash{from{background:color-mix(in srgb,var(--ink) 14%,transparent)}to{background:transparent}}
+.m.flash{animation:flash 1.6s ease-out}
 .empty{color:var(--mut);padding:48px 24px;text-align:center}
 .status{font-size:12px;color:#c4002a;padding:0 24px}
 .status:empty{display:none}
@@ -165,8 +178,9 @@ nav h2{margin:0 0 6px;padding:0 10px;font-size:11px;font-weight:600;color:var(--
   .rh{padding:12px 16px}.rh p{display:none}
   .m{padding:6px 16px}.day{margin-inline:16px}
   .m.cont .ctime{display:none}
-  .del{right:12px}
-  .m:focus-within .del,.m:active .del{opacity:1}
+  .acts{right:12px}
+  .m:focus-within .acts,.m:active .acts{opacity:1}
+  .replying{margin:0 12px 8px}
   .composer{margin:0 12px 12px}
   .pending{margin:0 12px 8px}
   .typing{padding:0 16px 2px}
