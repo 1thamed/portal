@@ -139,10 +139,11 @@ function startLive() {
       }
       const list = msgs[m.channel];
       if (typers[m.user_id]) { delete typers[m.user_id]; renderTyping(); }
+      if (m.bot && typers["__ai"]) { delete typers["__ai"]; renderTyping(); }
       if (list && !list.some((x) => x.id === m.id)) list.push(m);
       if (m.channel === cur) { renderLog(true); markSeen(); }
       else { unread[m.channel] = true; renderChannels(); }
-      if (m.user_id !== me.id) notify(m);
+      if (m.user_id !== me.id || m.bot) notify(m);
     })
     .on("postgres_changes", { event: "DELETE", schema: "public", table: "messages" }, ({ old }) => {
       for (const ch in msgs) msgs[ch] = msgs[ch].filter((x) => x.id !== old.id);
@@ -177,12 +178,12 @@ async function openChannel(id) {
   history.replaceState(null, "", location.pathname + "#" + id);
   const c = CHANNELS.find((x) => x.id === id);
   $("title").textContent = "# " + c.id; $("desc").textContent = c.desc;
-  $("box").placeholder = "Message #" + c.id;
+  $("box").placeholder = `Message #${c.id}  \u00b7  type @ai to ask AI`;
   renderChannels();
   $("box").value = load("sv-draft-" + id, ""); fit(); updateSend(); renderTyping();
   if (!msgs[id]) {
     $("log").innerHTML = '<p class="empty">Loading messages…</p>';
-    const { data, error } = await sb.from("messages").select("id, channel, user_id, body, attachments, reply_to, created_at")
+    const { data, error } = await sb.from("messages").select("id, channel, user_id, body, attachments, reply_to, bot, created_at")
       .eq("channel", id).order("created_at", { ascending: false }).limit(PAGE);
     if (error) { $("log").innerHTML = ""; $("status").textContent = "Couldn't load messages: " + error.message; return; }
     msgs[id] = (data || []).reverse();
@@ -208,6 +209,9 @@ function avatar(uid, name, el) {
   return el;
 }
 const nameOf = (uid) => (uid === me.id ? (names[uid] || "You") : (names[uid] || "Someone"));
+const AI_NAME = "Sorvane AI";
+const who = (m) => (m.bot ? "bot:" + m.bot : m.user_id);
+const displayName = (m) => (m.bot === "ai" ? AI_NAME : nameOf(m.user_id));
 
 function renderLog(stick = false) {
   const log = $("log");
@@ -224,14 +228,16 @@ function renderLog(stick = false) {
     const day = fmtD(m.created_at);
     if (day !== lastDay) { const d = document.createElement("div"); d.className = "day"; d.textContent = day; log.append(d); lastDay = day; prev = null; }
     const row = document.createElement("div"); row.className = "m"; row.id = "m-" + m.id;
-    const cont = prev && prev.user_id === m.user_id && new Date(m.created_at) - new Date(prev.created_at) < 5 * 60e3;
+    const cont = prev && who(prev) === who(m) && new Date(m.created_at) - new Date(prev.created_at) < 5 * 60e3;
     if (cont) {
       row.classList.add("cont");
       const ct = document.createElement("span"); ct.className = "ctime"; ct.textContent = fmtT(m.created_at); row.append(ct);
     } else {
-      row.append(avatar(m.user_id, nameOf(m.user_id), document.createElement("span")));
+      const av = m.bot === "ai" ? aiAvatar() : avatar(m.user_id, nameOf(m.user_id), document.createElement("span"));
+      row.append(av);
       const meta = document.createElement("div"); meta.className = "meta";
-      const by = document.createElement("span"); by.className = "by"; by.textContent = nameOf(m.user_id);
+      const by = document.createElement("span"); by.className = "by"; by.textContent = displayName(m);
+      if (m.bot === "ai") { const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "AI"; by.append(" ", tag); }
       const t = document.createElement("time"); t.textContent = fmtT(m.created_at); t.dateTime = m.created_at;
       meta.append(by, t);
       const wrap = document.createElement("div"); wrap.append(meta);
@@ -270,7 +276,7 @@ function content(m, wrap) {
   if (m.reply_to) {
     const orig = (msgs[m.channel] || []).find((x) => x.id === m.reply_to);
     const q = document.createElement("button"); q.type = "button"; q.className = "quote";
-    const qn = document.createElement("span"); qn.className = "qn"; qn.textContent = orig ? nameOf(orig.user_id) : "Earlier message";
+    const qn = document.createElement("span"); qn.className = "qn"; qn.textContent = orig ? displayName(orig) : "Earlier message";
     const qt = document.createElement("span"); qt.className = "qt"; qt.textContent = orig ? snippet(orig) : "Original message isn't loaded";
     q.append(qn, qt); q.addEventListener("click", () => jumpTo(m.reply_to)); wrap.append(q);
   }
@@ -376,6 +382,8 @@ async function post() {
     const list = msgs[cur]; if (list && !list.some((x) => x.id === data.id)) list.push(data);
     $("status").textContent = "";
     clearReply(); typingStop(); renderLog(true); markSeen();
+    const ask = body.match(/^@ai\b[\s,:]*([\s\S]*)$/i);
+    if (ask) askAI(ask[1], cur, data.id);
   } catch (e) {
     $("status").textContent = e.message;
   }
@@ -393,10 +401,31 @@ function typingPing() {
 function typingStop() { if (live && lastTyping) live.send({ type: "broadcast", event: "typing", payload: { uid: me.id, stop: true } }); lastTyping = 0; }
 function renderTyping() {
   const now = Date.now();
-  const who = Object.entries(typers).filter(([, t]) => t.ch === cur && t.until > now).map(([u]) => names[u] || "Someone");
-  $("typing").textContent = !who.length ? "" : who.length === 1 ? `${who[0]} is typing…` : who.length === 2 ? `${who[0]} and ${who[1]} are typing…` : "Several people are typing…";
+  const who = Object.entries(typers).filter(([, t]) => t.ch === cur && t.until > now).map(([u]) => (u === "__ai" ? AI_NAME + " is thinking" : names[u] || "Someone"));
+  $("typing").textContent = !who.length ? "" : who.length === 1 ? (who[0].endsWith("thinking") ? who[0] + "…" : `${who[0]} is typing…`) : who.length === 2 ? `${who[0]} and ${who[1]} are typing…` : "Several people are typing…";
 }
 setInterval(renderTyping, 1000);
+
+/* ---------- @ai assistant ---------- */
+function aiAvatar() {
+  const el = document.createElement("span"); el.className = "av ai"; el.setAttribute("aria-hidden", "true");
+  el.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8Z M18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9Z" fill="currentColor"/></svg>';
+  return el;
+}
+async function askAI(question, channel, replyId) {
+  if (!question.trim()) { $("status").textContent = "Type your question after @ai, e.g. “@ai summarise this idea”."; return; }
+  names["__ai"] = AI_NAME;
+  typers["__ai"] = { ch: channel, until: Date.now() + 60000 }; renderTyping();
+  live?.send({ type: "broadcast", event: "typing", payload: { uid: "__ai", ch: channel } });
+  try {
+    const { data, error } = await sb.functions.invoke("ask-ai", { body: { question, channel, reply_to: replyId } });
+    let msg = data?.error;
+    if (error) { try { msg = (await error.context?.json())?.error || error.message; } catch { msg = error.message; } }
+    if (msg) $("status").textContent = "AI: " + msg;
+  } catch (e) { $("status").textContent = "AI: " + (e.message || "couldn't reach the assistant."); }
+  delete typers["__ai"]; renderTyping();
+  live?.send({ type: "broadcast", event: "typing", payload: { uid: "__ai", stop: true } });
+}
 
 /* ---------- replies ---------- */
 let replyTo = null;
@@ -408,7 +437,7 @@ function snippet(m) {
 }
 function startReply(m) {
   replyTo = m;
-  $("replying-n").textContent = "Replying to " + nameOf(m.user_id);
+  $("replying-n").textContent = "Replying to " + displayName(m);
   $("replying-t").textContent = snippet(m);
   $("replying").hidden = false;
   $("box").focus();
@@ -511,7 +540,7 @@ function notify(m) {
   const files = Array.isArray(m.attachments) ? m.attachments : [];
   const text = m.body ? m.body.slice(0, 140) : files.some((f) => /^image\//.test(f.type || "")) ? "Sent an image" : files.length ? "Sent a file" : "New message";
   try {
-    const n = new Notification(`${names[m.user_id] || "Someone"} in #${m.channel}`, { body: text, icon: "favicon.png", tag: "sv-" + m.channel, renotify: true });
+    const n = new Notification(`${m.bot === "ai" ? AI_NAME : names[m.user_id] || "Someone"} in #${m.channel}`, { body: text, icon: "favicon.png", tag: "sv-" + m.channel, renotify: true });
     n.onclick = () => { window.focus(); if (m.channel !== cur) openChannel(m.channel); n.close(); };
   } catch {}
 }
